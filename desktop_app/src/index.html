@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="styles.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Clicker Scheduler</title>
+    <script type="module" src="/main.js" defer></script>
+  </head>
+
+  <body>
+    <main class="container">
+      <div class="header-row">
+        <h1 data-i18n="title">Clicker Scheduler</h1>
+        <select id="lang-select">
+          <option value="en">English</option>
+          <option value="ru">Русский</option>
+        </select>
+      </div>
+
+      <section class="panel">
+        <h2 data-i18n="devices">Devices</h2>
+        <div class="row">
+          <select id="device-select"></select>
+          <button id="btn-refresh-devices" data-i18n="refresh">Refresh</button>
+        </div>
+        <div class="row" style="margin-top: 8px">
+          <input id="new-device-id" data-i18n-placeholder="deviceIdPlaceholder" placeholder="Device ID (from Serial log at boot)" />
+          <button id="btn-add-device" data-i18n="addDevice">+ Add Device</button>
+        </div>
+        <div class="row" style="margin-top: 8px">
+          <input id="device-name" data-i18n-placeholder="friendlyNamePlaceholder" placeholder="Friendly name" />
+          <button id="btn-rename-device" data-i18n="rename">Rename</button>
+          <button id="btn-delete-device" data-i18n="deleteDevice">Delete Device</button>
+        </div>
+      </section>
+
+      <section class="panel" id="status-panel">
+        <h2 data-i18n="deviceStatus">Device Status</h2>
+        <div class="status-grid">
+          <div><span class="label" data-i18n="connection">Connection</span><span id="st-connected" class="value badge badge-off">no device</span></div>
+          <div><span class="label" data-i18n="ip">IP</span><span id="st-ip" class="value">—</span></div>
+          <div><span class="label" data-i18n="ntpSynced">NTP Synced</span><span id="st-ntp" class="value">—</span></div>
+          <div><span class="label" data-i18n="deviceTime">Device Time</span><span id="st-time" class="value mono">—</span></div>
+          <div><span class="label" data-i18n="lastSync">Last Sync</span><span id="st-lastsync" class="value">—</span></div>
+          <div><span class="label" data-i18n="freeHeap">Free Heap</span><span id="st-heap" class="value">—</span></div>
+        </div>
+        <button id="btn-sync" data-i18n="forceSync">Force Sync Now</button>
+      </section>
+
+      <section class="panel">
+        <h2 data-i18n="timezone">Timezone</h2>
+        <div class="row">
+          <label>
+            <span data-i18n="utcOffsetLabel">UTC offset (hours)</span>
+            <input type="number" id="utc-offset" step="0.25" value="0" />
+          </label>
+          <button id="btn-tz-from-pc" data-i18n="tzFromPc">Use this PC's timezone</button>
+        </div>
+        <p class="hint" data-i18n="utcOffsetHint">e.g. UTC+5 &rarr; enter 5. UTC-3:30 &rarr; enter -3.5. Applies to alarm times for this device.</p>
+      </section>
+
+      <section class="panel">
+        <h2 data-i18n="alarm">Alarm</h2>
+        <p class="hint" data-i18n="alarmHint">One daily time, matched down to the millisecond.</p>
+
+        <label class="inline-check">
+          <input type="checkbox" id="alarm-enabled" />
+          <span data-i18n="alarmEnabled">Alarm enabled</span>
+        </label>
+
+        <div class="time-row">
+          <label><span data-i18n="colHH">HH</span><input type="number" id="alarm-hour" min="0" max="23" value="0" /></label>
+          <span class="time-sep">:</span>
+          <label><span data-i18n="colMM">MM</span><input type="number" id="alarm-minute" min="0" max="59" value="0" /></label>
+          <span class="time-sep">:</span>
+          <label><span data-i18n="colSS">SS</span><input type="number" id="alarm-second" min="0" max="59" value="0" /></label>
+          <span class="time-sep">.</span>
+          <label><span data-i18n="colMs">mmm</span><input type="number" id="alarm-ms" min="0" max="999" value="0" /></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2 data-i18n="clicks">Clicks</h2>
+        <p class="hint" data-i18n="clicksHint">When the alarm fires, send this many clicks, spaced this far apart.</p>
+        <div class="row">
+          <label>
+            <span data-i18n="clickCountLabel">Number of clicks</span>
+            <input type="number" id="click-count" min="1" max="100" value="4" />
+          </label>
+          <label>
+            <span data-i18n="clickDelayLabel">Delay between clicks (ms)</span>
+            <input type="number" id="click-delay" min="0" max="5000" value="10" />
+          </label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2 data-i18n="eventLog">Event Log</h2>
+        <ul id="log-list" class="log"></ul>
+      </section>
+    </main>
+
+    <div id="save-bar">
+      <span id="save-status" data-i18n="allSaved">All changes saved</span>
+      <button id="btn-save" class="primary" data-i18n="saveToDevice">Save to Device</button>
+    </div>
+  </body>
+</html>
