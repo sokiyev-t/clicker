@@ -1,0 +1,23 @@
+{
+    "configurations": [
+        {
+            "name": "Mac",
+            "includePath": [
+                "${workspaceFolder}/**",
+                "/Users/temursokiev/Library/Application Support/Code/User/globalStorage/themastercoder007.lvgl-live-preview/lvgl/9.4.0",
+                "/Users/temursokiev/Library/Application Support/Code/User/globalStorage/themastercoder007.lvgl-live-preview/lvgl/9.4.0/src",
+                "/Users/temursokiev/Library/Application Support/Code/User/globalStorage/themastercoder007.lvgl-live-preview/emsdk/emsdk-3.1.50/upstream/emscripten/cache/sysroot/include",
+                "/Users/temursokiev/Library/Application Support/Code/User/globalStorage/themastercoder007.lvgl-live-preview/emsdk/emsdk-3.1.50/upstream/emscripten/cache/sysroot/include/c++/v1"
+            ],
+            "defines": [
+                "_DEBUG",
+                "UNICODE",
+                "_UNICODE"
+            ],
+            "cStandard": "c11",
+            "cppStandard": "c++17",
+            "intelliSenseMode": "macos-clang-x64",
+            "compilerPath": "/Users/temursokiev/Library/Application Support/Code/User/globalStorage/themastercoder007.lvgl-live-preview/emsdk/emsdk-3.1.50/upstream/emscripten/emcc"
+        }
+    ]
+}

@@ -1,4 +1,5 @@
 mod db;
+mod discovery;
 mod mqtt;
 
 use tauri::Manager;
@@ -12,6 +13,12 @@ pub fn run() {
             let mqtt_state = mqtt::start(&app.handle(), database.clone());
             app.manage(database);
             app.manage(mqtt_state);
+            match discovery::advertise_broker(mqtt::BROKER_PORT) {
+                Ok(d) => {
+                    app.manage(d);
+                }
+                Err(e) => eprintln!("mDNS advertise failed: {e:?}"),
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -19,6 +26,8 @@ pub fn run() {
             mqtt::get_config,
             mqtt::save_config,
             mqtt::force_sync,
+            mqtt::set_selected,
+            mqtt::set_wifi,
             mqtt::rename_device,
             mqtt::delete_device
         ])

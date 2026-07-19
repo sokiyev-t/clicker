@@ -1,132 +1,131 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
+const ONLINE_TIMEOUT_MS = 10000;
+
 const translations = {
   en: {
     title: "Clicker Scheduler",
+    tabMain: "Main",
+    tabSettings: "Settings",
     devices: "Devices",
-    refresh: "Refresh",
-    deviceIdPlaceholder: "Device ID (from Serial log at boot)",
-    addDevice: "+ Add Device",
-    friendlyNamePlaceholder: "Friendly name",
-    rename: "Rename",
-    deleteDevice: "Delete Device",
-    deviceStatus: "Device Status",
-    connection: "Connection",
-    connected: "connected",
-    noDevice: "no device",
-    ip: "IP",
-    ntpSynced: "NTP Synced",
-    yes: "yes",
-    no: "no",
-    deviceTime: "Device Time",
-    lastSync: "Last Sync",
-    freeHeap: "Free Heap",
-    forceSync: "Force Sync Now",
-    timezone: "Timezone",
-    utcOffsetLabel: "UTC offset (hours)",
-    tzFromPc: "Use this PC's timezone",
-    utcOffsetHint: "e.g. UTC+5 → enter 5. UTC-3:30 → enter -3.5. Applies to alarm times for this device. Remember to click Save to Device.",
-    logTzFilled: (h) => `Filled UTC offset from this PC: ${h}. Click Save to Device to apply it.`,
-    logUnsavedTz: "Timezone changed but not saved yet — click Save to Device.",
-    alarm: "Alarm",
-    alarmHint: "One daily time, matched down to the millisecond.",
-    alarmEnabled: "Alarm enabled",
-    clicks: "Clicks",
-    clicksHint: "When the alarm fires, send this many clicks, spaced this far apart.",
-    clickCountLabel: "Number of clicks",
-    clickDelayLabel: "Delay between clicks (ms)",
-    colHH: "HH",
-    colMM: "MM",
-    colSS: "SS",
-    colMs: "mmm",
-    saveToDevice: "Save to Device",
-    allSaved: "All changes saved",
-    unsavedChanges: "Unsaved changes — click Save to Device",
+    preferences: "Preferences",
+    language: "Language",
+    theme: "Theme",
+    themeSystem: "System",
+    themeLight: "Light",
+    themeDark: "Dark",
+    settingsHint: "Tick the devices you want to control on the Main page.",
+    noSelectedDevices: "No devices selected — enable them on the Settings page.",
+    colUse: "Use",
+    colName: "Name",
+    colId: "ID",
+    colMac: "MAC",
+    colWifi: "Wi-Fi",
+    colStatus: "Status",
+    device: "Device",
+    wifiTitle: "Device Wi-Fi",
+    wifiHint:
+      'Every device also knows the built-in fallback network "Clicker" (password cl11223344). The network set here is stored in the device\'s flash and tried first; if it is unreachable, the device falls back to "Clicker". Leave the SSID empty to clear it.',
+    wifiSsidLabel: "Network name (SSID)",
+    wifiPassLabel: "Password",
+    wifiSend: "Send to device",
+    online: "online",
+    offline: "offline",
+    timeLabel: "Time (HH:MM:SS.mmm)",
+    alarmEnabled: "Enabled",
+    clickCountLabel: "Clicks",
+    clickDelayLabel: "Delay (ms)",
+    useEnterLabel: "Press Enter instead of clicking",
+    syncTime: "Sync time",
+    unsavedChanges: "Saving…",
+    invalidTime: "Invalid time — HH:MM:SS.mmm",
+    notSynced: "not delivered",
     eventLog: "Event Log",
     unnamed: "(unnamed)",
-    bytes: "bytes",
     logAppStarted: "App started, MQTT broker running on port 1883.",
-    logDeviceAlreadyExists: (id) => `Device ${id} already exists — selecting it instead of resetting it.`,
-    logAddedDevice: (id) => `Added device ${id}.`,
-    logRenamed: (id, name) => `Renamed ${id} to "${name}".`,
-    logDeleteConfirm: (id) => `Delete device ${id} and its schedule? This cannot be undone.`,
-    logDeletedDevice: (id) => `Deleted device ${id}.`,
-    logSaved: (id, n, d) => `Saved for ${id}: ${n} click(s), ${d}ms apart.`,
+    logSaved: (id, n, d, enter) =>
+      `Saved ${id}: ${n} ${enter ? "Enter press(es)" : "click(s)"}, ${d}ms apart.`,
     logSaveFailed: (e) => `Save failed: ${e}`,
-    logNoDeviceSelected: "No device selected.",
-    logForceSyncRequested: (id) => `Requested immediate NTP resync for ${id}.`,
-    logSyncFailed: (e) => `Sync request failed: ${e}`,
+    logBadTime: (v) => `Invalid time "${v}" — expected HH:MM:SS.mmm (e.g. 09:30:00.500).`,
+    logSyncSent: (id) => `Sent this PC's time to ${id}.`,
+    logSyncFailed: (e) => `Sync failed: ${e}`,
+    logWifiSent: (id, ssid) =>
+      ssid ? `Wi-Fi network "${ssid}" sent to ${id}.` : `Priority Wi-Fi network cleared for ${id}.`,
+    logWifiFailed: (e) => `Wi-Fi update failed: ${e}`,
     logAlarmFired: (dev, at, n) => `[${dev}] Alarm fired at ${at} — ${n} click(s) sent`,
   },
   ru: {
     title: "Планировщик кликера",
+    tabMain: "Главная",
+    tabSettings: "Настройки",
     devices: "Устройства",
-    refresh: "Обновить",
-    deviceIdPlaceholder: "ID устройства (см. Serial при загрузке)",
-    addDevice: "+ Добавить устройство",
-    friendlyNamePlaceholder: "Понятное имя",
-    rename: "Переименовать",
-    deleteDevice: "Удалить устройство",
-    deviceStatus: "Статус устройства",
-    connection: "Соединение",
-    connected: "подключено",
-    noDevice: "нет устройства",
-    ip: "IP",
-    ntpSynced: "Синхронизация NTP",
-    yes: "да",
-    no: "нет",
-    deviceTime: "Время устройства",
-    lastSync: "Последняя синхронизация",
-    freeHeap: "Свободная память",
-    forceSync: "Синхронизировать сейчас",
-    timezone: "Часовой пояс",
-    utcOffsetLabel: "Смещение UTC (часы)",
-    tzFromPc: "Взять с этого ПК",
-    utcOffsetHint: "Например, UTC+5 → введите 5. UTC-3:30 → введите -3.5. Применяется к времени будильников этого устройства. Не забудьте нажать «Сохранить на устройство».",
-    logTzFilled: (h) => `Смещение UTC взято с этого ПК: ${h}. Нажмите «Сохранить на устройство», чтобы применить.`,
-    logUnsavedTz: "Часовой пояс изменён, но ещё не сохранён — нажмите «Сохранить на устройство».",
-    alarm: "Будильник",
-    alarmHint: "Один ежедневный момент времени, с точностью до миллисекунды.",
-    alarmEnabled: "Будильник включён",
-    clicks: "Клики",
-    clicksHint: "При срабатывании будильника отправить столько кликов с таким интервалом.",
-    clickCountLabel: "Количество кликов",
-    clickDelayLabel: "Интервал между кликами (мс)",
-    colHH: "ЧЧ",
-    colMM: "ММ",
-    colSS: "СС",
-    colMs: "мс",
-    saveToDevice: "Сохранить на устройство",
-    allSaved: "Все изменения сохранены",
-    unsavedChanges: "Есть несохранённые изменения — нажмите «Сохранить на устройство»",
+    preferences: "Предпочтения",
+    language: "Язык",
+    theme: "Тема",
+    themeSystem: "Как в системе",
+    themeLight: "Светлая",
+    themeDark: "Тёмная",
+    settingsHint: "Отметьте устройства, которыми хотите управлять на главной странице.",
+    noSelectedDevices: "Устройства не выбраны — включите их на странице настроек.",
+    colUse: "Вкл.",
+    colName: "Имя",
+    colId: "ID",
+    colMac: "MAC",
+    colWifi: "Wi-Fi",
+    colStatus: "Статус",
+    device: "Устройство",
+    wifiTitle: "Wi-Fi устройства",
+    wifiHint:
+      "Каждое устройство также знает встроенную резервную сеть \"Clicker\" (пароль cl11223344). Сеть, заданная здесь, сохраняется во флеш-памяти устройства и пробуется первой; если она недоступна, устройство возвращается к \"Clicker\". Оставьте SSID пустым, чтобы очистить.",
+    wifiSsidLabel: "Имя сети (SSID)",
+    wifiPassLabel: "Пароль",
+    wifiSend: "Отправить на устройство",
+    online: "в сети",
+    offline: "не в сети",
+    timeLabel: "Время (ЧЧ:ММ:СС.мс)",
+    alarmEnabled: "Включено",
+    clickCountLabel: "Клики",
+    clickDelayLabel: "Интервал (мс)",
+    useEnterLabel: "Нажимать Enter вместо клика",
+    syncTime: "Синхр. время",
+    unsavedChanges: "Сохранение…",
+    invalidTime: "Неверное время — ЧЧ:ММ:СС.мс",
+    notSynced: "не доставлено",
     eventLog: "Журнал событий",
     unnamed: "(без имени)",
-    bytes: "байт",
     logAppStarted: "Приложение запущено, MQTT-брокер работает на порту 1883.",
-    logDeviceAlreadyExists: (id) => `Устройство ${id} уже существует — выбираем его вместо сброса.`,
-    logAddedDevice: (id) => `Добавлено устройство ${id}.`,
-    logRenamed: (id, name) => `Устройство ${id} переименовано в "${name}".`,
-    logDeleteConfirm: (id) => `Удалить устройство ${id} и его расписание? Это действие необратимо.`,
-    logDeletedDevice: (id) => `Устройство ${id} удалено.`,
-    logSaved: (id, n, d) => `Сохранено для ${id}: ${n} клик(ов), интервал ${d} мс.`,
+    logSaved: (id, n, d, enter) =>
+      `Сохранено для ${id}: ${n} ${enter ? "нажатий Enter" : "клик(ов)"}, интервал ${d} мс.`,
     logSaveFailed: (e) => `Ошибка сохранения: ${e}`,
-    logNoDeviceSelected: "Устройство не выбрано.",
-    logForceSyncRequested: (id) => `Запрошена немедленная синхронизация NTP для ${id}.`,
-    logSyncFailed: (e) => `Ошибка запроса синхронизации: ${e}`,
+    logBadTime: (v) => `Неверное время "${v}" — формат ЧЧ:ММ:СС.мс (например 09:30:00.500).`,
+    logSyncSent: (id) => `Время этого ПК отправлено на ${id}.`,
+    logSyncFailed: (e) => `Ошибка синхронизации: ${e}`,
+    logWifiSent: (id, ssid) =>
+      ssid ? `Сеть Wi-Fi "${ssid}" отправлена на ${id}.` : `Приоритетная сеть Wi-Fi очищена для ${id}.`,
+    logWifiFailed: (e) => `Ошибка обновления Wi-Fi: ${e}`,
     logAlarmFired: (dev, at, n) => `[${dev}] Будильник сработал в ${at} — отправлено кликов: ${n}`,
   },
 };
 
 function defaultLang() {
-  const saved = localStorage.getItem("lang");
-  if (saved) return saved;
-  // Fall back to the system/UI locale so Russian users don't start in English.
-  const locale = (navigator.language || "en").toLowerCase();
-  return locale.startsWith("ru") ? "ru" : "en";
+  return localStorage.getItem("lang") || "ru";
 }
 
 let currentLang = defaultLang();
+
+// ---------- Theme ----------
+
+const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+
+function applyTheme() {
+  const pref = localStorage.getItem("theme") || "system";
+  const dark = pref === "dark" || (pref === "system" && systemDark.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+}
+
+systemDark.addEventListener("change", applyTheme);
+applyTheme();
 
 function t(key, ...args) {
   const entry = translations[currentLang][key] ?? translations.en[key];
@@ -137,32 +136,12 @@ function applyStaticTranslations() {
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     el.textContent = t(el.dataset.i18n);
   });
-  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
-    el.placeholder = t(el.dataset.i18nPlaceholder);
-  });
   document.documentElement.lang = currentLang;
 }
 
 let logList;
-let deviceSelect;
-
-let currentDeviceId = null;
-let devices = []; // [{id, name, utcOffsetMinutes, lastSeenEpoch}]
-let formDirty = false; // unsaved edits present; blocks background reloads from clobbering them
+let devices = []; // [{id, name, mac, selected, utcOffsetMinutes, lastSeenEpoch}]
 const lastStatusByDevice = new Map(); // deviceId -> {payload, receivedAt}
-
-function setDirty(dirty) {
-  formDirty = dirty;
-  const bar = document.querySelector("#save-bar");
-  const status = document.querySelector("#save-status");
-  if (!bar || !status) return;
-  bar.classList.toggle("dirty", dirty);
-  status.textContent = dirty ? t("unsavedChanges") : t("allSaved");
-}
-
-function markDirty() {
-  setDirty(true);
-}
 
 function pad(n, width) {
   return String(n).padStart(width, "0");
@@ -184,202 +163,352 @@ function clampInt(value, min, max) {
   return Math.min(max, Math.max(min, n));
 }
 
-// ---------- Alarm + click settings ----------
-
-function renderAlarm(alarm, clickCount, clickDelayMs) {
-  const a = alarm || { hour: 0, minute: 0, second: 0, ms: 0, enabled: false };
-  document.querySelector("#alarm-enabled").checked = !!a.enabled;
-  document.querySelector("#alarm-hour").value = a.hour ?? 0;
-  document.querySelector("#alarm-minute").value = a.minute ?? 0;
-  document.querySelector("#alarm-second").value = a.second ?? 0;
-  document.querySelector("#alarm-ms").value = a.ms ?? 0;
-  document.querySelector("#click-count").value = clickCount ?? 4;
-  document.querySelector("#click-delay").value = clickDelayMs ?? 10;
-}
-
-function collectAlarm() {
-  return {
-    enabled: document.querySelector("#alarm-enabled").checked,
-    hour: clampInt(document.querySelector("#alarm-hour").value, 0, 23),
-    minute: clampInt(document.querySelector("#alarm-minute").value, 0, 59),
-    second: clampInt(document.querySelector("#alarm-second").value, 0, 59),
-    ms: clampInt(document.querySelector("#alarm-ms").value, 0, 999),
-  };
-}
-
-// ---------- Devices ----------
-
 function deviceLabel(d) {
-  const name = d.name && d.name.trim() ? d.name : t("unnamed");
-  return `${name} — ${d.id}`;
+  return d.name && d.name.trim() ? d.name : t("unnamed");
 }
 
-async function refreshDeviceList(preserveSelection = true) {
-  devices = await invoke("list_devices");
-  const previous = currentDeviceId;
-
-  deviceSelect.innerHTML = "";
-  for (const d of devices) {
-    const opt = document.createElement("option");
-    opt.value = d.id;
-    opt.textContent = deviceLabel(d);
-    deviceSelect.appendChild(opt);
-  }
-
-  if (devices.length === 0) {
-    currentDeviceId = null;
-    return;
-  }
-
-  const stillExists = preserveSelection && devices.some((d) => d.id === previous);
-  const target = stillExists ? previous : devices[0].id;
-  deviceSelect.value = target;
-  await selectDevice(target);
+function isOnline(deviceId) {
+  const entry = lastStatusByDevice.get(deviceId);
+  return !!entry && Date.now() - entry.receivedAt <= ONLINE_TIMEOUT_MS;
 }
 
-async function selectDevice(deviceId) {
-  // A background refresh must never wipe edits the user hasn't saved yet.
-  const isSameDevice = deviceId === currentDeviceId;
-  if (isSameDevice && formDirty) {
-    renderStatusFor(deviceId);
-    return;
-  }
+// ---------- Time field (single input, millisecond precision) ----------
 
-  currentDeviceId = deviceId;
-  const cfg = await invoke("get_config", { deviceId });
-  document.querySelector("#utc-offset").value = (cfg.utcOffsetMinutes ?? 0) / 60;
-  renderAlarm(cfg.alarm, cfg.clickCount, cfg.clickDelayMs);
-
-  const dev = devices.find((d) => d.id === deviceId);
-  document.querySelector("#device-name").value = (dev && dev.name) || "";
-
-  setDirty(false);
-  renderStatusFor(deviceId);
+function formatAlarmTime(a) {
+  return `${pad(a.hour ?? 0, 2)}:${pad(a.minute ?? 0, 2)}:${pad(a.second ?? 0, 2)}.${pad(a.ms ?? 0, 3)}`;
 }
 
-async function addDeviceById() {
-  const input = document.querySelector("#new-device-id");
-  const id = input.value.trim();
-  if (!id) return;
+/** Parses "HH:MM:SS.mmm" (ms optional) into {hour, minute, second, ms}, or null. */
+function parseAlarmTime(str) {
+  const m = /^(\d{1,2}):(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?$/.exec(str.trim());
+  if (!m) return null;
+  const hour = +m[1];
+  const minute = +m[2];
+  const second = +m[3];
+  const ms = +(m[4] ?? "0").padEnd(3, "0");
+  if (hour > 23 || minute > 59 || second > 59 || ms > 999) return null;
+  return { hour, minute, second, ms };
+}
 
-  if (devices.some((d) => d.id === id)) {
-    logLine(t("logDeviceAlreadyExists", id));
-    input.value = "";
-    deviceSelect.value = id;
-    await selectDevice(id);
-    return;
-  }
+// ---------- Main page: device cards ----------
 
-  // Seed a new device with this PC's timezone and the defaults; nothing fires
-  // until the alarm is explicitly enabled and saved.
-  await invoke("save_config", {
-    deviceId: id,
-    utcOffsetMinutes: -new Date().getTimezoneOffset(),
-    alarm: { hour: 0, minute: 0, second: 0, ms: 0, enabled: false },
-    clickCount: 4,
-    clickDelayMs: 10,
+function cardFor(deviceId) {
+  return document.querySelector(`#device-cards .device-card[data-device-id="${deviceId}"]`);
+}
+
+function buildCard(d) {
+  const card = document.createElement("section");
+  card.className = "panel device-card";
+  card.dataset.deviceId = d.id;
+  card.innerHTML = `
+    <div class="card-head">
+      <div>
+        <span class="dev-name"></span>
+        <span class="dev-meta mono"></span>
+      </div>
+      <div class="card-head-right">
+        <span class="dev-time mono"></span>
+        <span class="badge badge-warn card-unsynced" hidden></span>
+        <span class="badge badge-off card-online"></span>
+      </div>
+    </div>
+    <div class="card-grid">
+      <label>
+        <span class="l-time"></span>
+        <input class="f-time mono" placeholder="00:00:00.000" spellcheck="false" />
+      </label>
+      <label>
+        <span class="l-count"></span>
+        <input class="f-count" type="number" min="1" max="100" />
+      </label>
+      <label>
+        <span class="l-delay"></span>
+        <input class="f-delay" type="number" min="0" max="5000" />
+      </label>
+    </div>
+    <div class="card-row">
+      <label class="inline-check">
+        <input class="f-enabled" type="checkbox" />
+        <span class="l-enabled"></span>
+      </label>
+      <label class="inline-check switch">
+        <input class="f-enter" type="checkbox" />
+        <span class="slider"></span>
+        <span class="l-enter"></span>
+      </label>
+    </div>
+    <div class="card-actions">
+      <span class="dirty-note"></span>
+      <button class="btn-sync"></button>
+    </div>`;
+
+  card.querySelector(".btn-sync").addEventListener("click", () => syncDevice(d.id));
+  card.querySelectorAll("input").forEach((input) => {
+    input.addEventListener("input", () => scheduleAutoSave(card));
+    input.addEventListener("change", () => scheduleAutoSave(card));
   });
-  input.value = "";
-  await refreshDeviceList(false);
-  deviceSelect.value = id;
-  await selectDevice(id);
-  logLine(t("logAddedDevice", id));
+  card.querySelector(".f-time").addEventListener("blur", (e) => {
+    const parsed = parseAlarmTime(e.target.value);
+    if (parsed) e.target.value = formatAlarmTime(parsed);
+  });
+  return card;
 }
 
-async function renameCurrentDevice() {
-  if (!currentDeviceId) return;
-  const name = document.querySelector("#device-name").value.trim();
-  await invoke("rename_device", { deviceId: currentDeviceId, name });
-  await refreshDeviceList();
-  logLine(t("logRenamed", currentDeviceId, name));
+const AUTOSAVE_DELAY_MS = 700;
+
+/** Every edit saves itself: debounce so one save goes out after typing stops. */
+function scheduleAutoSave(card) {
+  card.classList.add("dirty");
+  card.querySelector(".dirty-note").textContent = t("unsavedChanges");
+  clearTimeout(card._autosaveTimer);
+  card._autosaveTimer = setTimeout(() => saveCard(card), AUTOSAVE_DELAY_MS);
 }
 
-async function deleteCurrentDevice() {
-  if (!currentDeviceId) return;
-  const id = currentDeviceId;
-  if (!confirm(t("logDeleteConfirm", id))) return;
-  await invoke("delete_device", { deviceId: id });
-  await refreshDeviceList(false);
-  logLine(t("logDeletedDevice", id));
+function applyCardTranslations(card) {
+  card.querySelector(".l-time").textContent = t("timeLabel");
+  card.querySelector(".l-count").textContent = t("clickCountLabel");
+  card.querySelector(".l-delay").textContent = t("clickDelayLabel");
+  card.querySelector(".l-enabled").textContent = t("alarmEnabled");
+  card.querySelector(".l-enter").textContent = t("useEnterLabel");
+  card.querySelector(".btn-sync").textContent = t("syncTime");
+  card.querySelector(".dirty-note").textContent = t("unsavedChanges");
+  card.querySelector(".card-unsynced").textContent = t("notSynced");
 }
 
-// ---------- Save / sync ----------
+async function renderCards() {
+  const container = document.querySelector("#device-cards");
+  const selected = devices.filter((d) => d.selected);
+  const selectedIds = new Set(selected.map((d) => d.id));
 
-async function saveConfig() {
-  if (!currentDeviceId) {
-    logLine(t("logNoDeviceSelected"));
+  // Drop cards for devices no longer selected.
+  container.querySelectorAll(".device-card").forEach((card) => {
+    if (!selectedIds.has(card.dataset.deviceId)) card.remove();
+  });
+
+  for (const d of selected) {
+    let card = cardFor(d.id);
+    if (!card) {
+      card = buildCard(d);
+      container.appendChild(card);
+      applyCardTranslations(card);
+      const cfg = await invoke("get_config", { deviceId: d.id });
+      card.querySelector(".f-time").value = formatAlarmTime(cfg.alarm ?? {});
+      card.querySelector(".f-count").value = cfg.clickCount ?? 4;
+      card.querySelector(".f-delay").value = cfg.clickDelayMs ?? 10;
+      card.querySelector(".f-enabled").checked = !!(cfg.alarm && cfg.alarm.enabled);
+      card.querySelector(".f-enter").checked = !!cfg.useEnter;
+    }
+    card.querySelector(".dev-name").textContent = deviceLabel(d);
+    card.querySelector(".dev-meta").textContent = d.mac ? `${d.id} · ${d.mac}` : d.id;
+  }
+
+  document.querySelector("#no-devices-hint").hidden = selected.length > 0;
+  updateOnlineIndicators();
+}
+
+async function saveCard(card) {
+  const deviceId = card.dataset.deviceId;
+  const timeInput = card.querySelector(".f-time");
+  const parsed = parseAlarmTime(timeInput.value);
+  if (!parsed) {
+    // Stay dirty and show what's wrong; the next valid edit will save itself.
+    card.querySelector(".dirty-note").textContent = t("invalidTime");
     return;
   }
-  let utcOffsetHours = parseFloat(document.querySelector("#utc-offset").value);
-  if (Number.isNaN(utcOffsetHours)) utcOffsetHours = 0;
-  utcOffsetHours = Math.min(24, Math.max(-24, utcOffsetHours));
-  const utcOffsetMinutes = Math.round(utcOffsetHours * 60);
 
-  const alarm = collectAlarm();
-  const clickCount = clampInt(document.querySelector("#click-count").value, 1, 100);
-  const clickDelayMs = clampInt(document.querySelector("#click-delay").value, 0, 5000);
+  const alarm = { ...parsed, enabled: card.querySelector(".f-enabled").checked };
+  const clickCount = clampInt(card.querySelector(".f-count").value, 1, 100);
+  const clickDelayMs = clampInt(card.querySelector(".f-delay").value, 0, 5000);
+  const useEnter = card.querySelector(".f-enter").checked;
 
   try {
     await invoke("save_config", {
-      deviceId: currentDeviceId,
-      utcOffsetMinutes,
+      deviceId,
+      // The alarm is interpreted in this PC's local timezone.
+      utcOffsetMinutes: -new Date().getTimezoneOffset(),
       alarm,
       clickCount,
       clickDelayMs,
+      useEnter,
     });
-    setDirty(false);
-    logLine(t("logSaved", currentDeviceId, clickCount, clickDelayMs));
+    card.classList.remove("dirty");
+    card.querySelector(".f-count").value = clickCount;
+    card.querySelector(".f-delay").value = clickDelayMs;
+    logLine(t("logSaved", deviceId, clickCount, clickDelayMs, useEnter));
+    await refreshDevices(); // pick up the new saved/delivered state for the badges
   } catch (e) {
     logLine(t("logSaveFailed", e));
   }
 }
 
-async function forceSync() {
-  if (!currentDeviceId) return;
+/** True when the stored config hasn't reached the device yet. */
+function isUnsynced(d) {
+  return (
+    !!d.configSavedEpoch &&
+    (!d.configDeliveredEpoch || d.configSavedEpoch > d.configDeliveredEpoch)
+  );
+}
+
+async function syncDevice(deviceId) {
   try {
-    await invoke("force_sync", { deviceId: currentDeviceId });
-    logLine(t("logForceSyncRequested", currentDeviceId));
+    await invoke("force_sync", { deviceId });
+    logLine(t("logSyncSent", deviceId));
   } catch (e) {
     logLine(t("logSyncFailed", e));
   }
 }
 
-function fillTimezoneFromPc() {
-  // getTimezoneOffset() returns minutes *behind* UTC, so negate it.
-  const hours = -new Date().getTimezoneOffset() / 60;
-  document.querySelector("#utc-offset").value = hours;
-  markDirty();
-  logLine(t("logTzFilled", hours));
+// ---------- Settings page: device list ----------
+
+function renderSettingsList() {
+  const tbody = document.querySelector("#settings-rows");
+  tbody.innerHTML = "";
+  for (const d of devices) {
+    const tr = document.createElement("tr");
+    tr.dataset.deviceId = d.id;
+
+    const tdUse = document.createElement("td");
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = d.selected;
+    check.addEventListener("change", async () => {
+      await invoke("set_selected", { deviceId: d.id, selected: check.checked });
+      await refreshDevices();
+    });
+    tdUse.appendChild(check);
+
+    const tdName = document.createElement("td");
+    tdName.textContent = deviceLabel(d);
+
+    const tdId = document.createElement("td");
+    tdId.textContent = d.id;
+    tdId.className = "mono";
+
+    const tdMac = document.createElement("td");
+    tdMac.textContent = d.mac ?? "—";
+    tdMac.className = "mono";
+
+    // Online: the network it's actually on (from status). Offline: the
+    // configured priority network, if any.
+    const tdWifi = document.createElement("td");
+    const status = lastStatusByDevice.get(d.id);
+    tdWifi.textContent =
+      (isOnline(d.id) && status?.payload.ssid) || d.wifiSsid || "—";
+
+    const tdStatus = document.createElement("td");
+    const badge = document.createElement("span");
+    badge.className = "badge badge-off row-online";
+    tdStatus.appendChild(badge);
+    const warn = document.createElement("span");
+    warn.className = "badge badge-warn row-unsynced";
+    warn.textContent = t("notSynced");
+    warn.hidden = !isUnsynced(d);
+    tdStatus.appendChild(warn);
+
+    const tdSync = document.createElement("td");
+    const syncBtn = document.createElement("button");
+    syncBtn.textContent = t("syncTime");
+    syncBtn.addEventListener("click", () => syncDevice(d.id));
+    tdSync.appendChild(syncBtn);
+
+    tr.append(tdUse, tdName, tdId, tdMac, tdWifi, tdStatus, tdSync);
+    tbody.appendChild(tr);
+  }
+  renderWifiDeviceSelect();
+  updateOnlineIndicators();
 }
 
-// ---------- Status ----------
+// ---------- Device Wi-Fi form ----------
 
-function setConnected(isConnected) {
-  const el = document.querySelector("#st-connected");
-  el.textContent = isConnected ? t("connected") : t("noDevice");
-  el.className = "value badge " + (isConnected ? "badge-on" : "badge-off");
+function renderWifiDeviceSelect() {
+  const sel = document.querySelector("#wifi-device");
+  const prev = sel.value;
+  sel.innerHTML = "";
+  for (const d of devices) {
+    const opt = document.createElement("option");
+    opt.value = d.id;
+    opt.textContent = `${deviceLabel(d)} — ${d.id}`;
+    sel.appendChild(opt);
+  }
+  if (devices.some((d) => d.id === prev)) sel.value = prev;
 }
 
-function renderStatusFor(deviceId) {
-  const entry = lastStatusByDevice.get(deviceId);
-  if (!entry || Date.now() - entry.receivedAt > 10000) {
-    setConnected(false);
-    document.querySelector("#st-ip").textContent = "—";
-    document.querySelector("#st-ntp").textContent = "—";
-    document.querySelector("#st-time").textContent = "—";
-    document.querySelector("#st-heap").textContent = "—";
-    return;
+function prefillWifiForm() {
+  const id = document.querySelector("#wifi-device").value;
+  const d = devices.find((x) => x.id === id);
+  document.querySelector("#wifi-ssid").value = (d && d.wifiSsid) || "";
+  document.querySelector("#wifi-pass").value = "";
+}
+
+async function sendWifiToDevice() {
+  const deviceId = document.querySelector("#wifi-device").value;
+  if (!deviceId) return;
+  const ssid = document.querySelector("#wifi-ssid").value.trim();
+  const password = document.querySelector("#wifi-pass").value;
+  try {
+    await invoke("set_wifi", { deviceId, ssid, password });
+    logLine(t("logWifiSent", deviceId, ssid));
+    await refreshDevices();
+  } catch (e) {
+    logLine(t("logWifiFailed", e));
   }
-  const s = entry.payload;
-  setConnected(true);
-  document.querySelector("#st-ip").textContent = s.ip ?? "—";
-  document.querySelector("#st-ntp").textContent = s.ntpSynced ? t("yes") : t("no");
-  document.querySelector("#st-time").textContent = s.currentTime ?? "—";
-  document.querySelector("#st-heap").textContent = s.freeHeap ? `${s.freeHeap} ${t("bytes")}` : "—";
-  if (s.lastSyncEpoch) {
-    const d = new Date(s.lastSyncEpoch * 1000);
-    document.querySelector("#st-lastsync").textContent = d.toLocaleTimeString();
-  }
+}
+
+// ---------- Online status ----------
+
+function setBadge(el, online) {
+  el.textContent = online ? t("online") : t("offline");
+  el.classList.toggle("badge-on", online);
+  el.classList.toggle("badge-off", !online);
+}
+
+function updateOnlineIndicators() {
+  document.querySelectorAll("#device-cards .device-card").forEach((card) => {
+    const id = card.dataset.deviceId;
+    setBadge(card.querySelector(".card-online"), isOnline(id));
+    const d = devices.find((x) => x.id === id);
+    card.querySelector(".card-unsynced").hidden = !(d && isUnsynced(d));
+  });
+  document.querySelectorAll("#settings-rows tr").forEach((tr) => {
+    setBadge(tr.querySelector(".row-online"), isOnline(tr.dataset.deviceId));
+  });
+}
+
+// ---------- Live device clock ----------
+
+// deviceEpochMs - pcEpochMs, measured when each status arrives. Between
+// statuses the PC clock carries the display forward, so the shown time stays
+// millisecond-accurate (± MQTT latency on the LAN).
+const timeOffsetByDevice = new Map();
+
+function renderDeviceClocks() {
+  document.querySelectorAll("#device-cards .device-card").forEach((card) => {
+    const id = card.dataset.deviceId;
+    const el = card.querySelector(".dev-time");
+    if (!isOnline(id)) {
+      el.textContent = "";
+      return;
+    }
+    const offset = timeOffsetByDevice.get(id);
+    if (offset === undefined) {
+      // Old firmware without epochMs — show its coarse reported time instead.
+      el.textContent = lastStatusByDevice.get(id)?.payload.currentTime ?? "";
+      return;
+    }
+    const d = devices.find((x) => x.id === id);
+    const utcOffsetMin = d ? d.utcOffsetMinutes : 0;
+    const local = new Date(Date.now() + offset + utcOffsetMin * 60000);
+    el.textContent = `${pad(local.getUTCHours(), 2)}:${pad(local.getUTCMinutes(), 2)}:${pad(
+      local.getUTCSeconds(), 2)}.${pad(local.getUTCMilliseconds(), 3)}`;
+  });
+}
+
+// ---------- Data / events ----------
+
+async function refreshDevices() {
+  devices = await invoke("list_devices");
+  renderSettingsList();
+  await renderCards();
 }
 
 function handleStatus(payloadStr) {
@@ -391,12 +520,13 @@ function handleStatus(payloadStr) {
   }
   const isNewDevice = !devices.some((d) => d.id === s.deviceId);
   lastStatusByDevice.set(s.deviceId, { payload: s, receivedAt: Date.now() });
-
-  if (s.deviceId === currentDeviceId) {
-    renderStatusFor(s.deviceId);
+  if (typeof s.epochMs === "number") {
+    timeOffsetByDevice.set(s.deviceId, s.epochMs - Date.now());
   }
   if (isNewDevice) {
-    refreshDeviceList();
+    refreshDevices();
+  } else {
+    updateOnlineIndicators();
   }
 }
 
@@ -410,47 +540,58 @@ function handleEvent(payloadStr) {
   logLine(t("logAlarmFired", e.deviceId, e.firedAt, e.clickCount));
 }
 
+// ---------- Pages / language ----------
+
+function showPage(pageId) {
+  document.querySelectorAll(".page").forEach((p) => (p.hidden = p.id !== pageId));
+  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.page === pageId));
+}
+
 function setLanguage(lang) {
   currentLang = lang;
   localStorage.setItem("lang", lang);
   applyStaticTranslations();
-  setDirty(formDirty); // re-render save-bar text in the new language
-  refreshDeviceList(); // re-render device labels ("(unnamed)" etc.) in new language
-  if (currentDeviceId) renderStatusFor(currentDeviceId);
+  document.querySelectorAll("#device-cards .device-card").forEach(applyCardTranslations);
+  renderSettingsList();
+  updateOnlineIndicators();
 }
 
 window.addEventListener("DOMContentLoaded", () => {
   logList = document.querySelector("#log-list");
-  deviceSelect = document.querySelector("#device-select");
+
+  // App version comes from src-tauri/tauri.conf.json — bump it there.
+  window.__TAURI__.app.getVersion().then((v) => {
+    document.querySelector("#app-version").textContent = `v${v}`;
+  });
 
   const langSelect = document.querySelector("#lang-select");
   langSelect.value = currentLang;
   applyStaticTranslations();
   langSelect.addEventListener("change", () => setLanguage(langSelect.value));
 
-  deviceSelect.addEventListener("change", () => selectDevice(deviceSelect.value));
-  document.querySelector("#btn-refresh-devices").addEventListener("click", () => refreshDeviceList());
-  document.querySelector("#btn-add-device").addEventListener("click", addDeviceById);
-  document.querySelector("#btn-rename-device").addEventListener("click", renameCurrentDevice);
-  document.querySelector("#btn-delete-device").addEventListener("click", deleteCurrentDevice);
-  document.querySelector("#btn-save").addEventListener("click", saveConfig);
-  document.querySelector("#btn-sync").addEventListener("click", forceSync);
-  document.querySelector("#btn-tz-from-pc").addEventListener("click", fillTimezoneFromPc);
+  const themeSelect = document.querySelector("#theme-select");
+  themeSelect.value = localStorage.getItem("theme") || "system";
+  themeSelect.addEventListener("change", () => {
+    localStorage.setItem("theme", themeSelect.value);
+    applyTheme();
+  });
 
-  // Any edit to the config form marks it unsaved.
-  ["#utc-offset", "#alarm-hour", "#alarm-minute", "#alarm-second", "#alarm-ms", "#click-count", "#click-delay"].forEach(
-    (sel) => document.querySelector(sel).addEventListener("input", markDirty),
+  document.querySelectorAll(".tab").forEach((b) =>
+    b.addEventListener("click", () => showPage(b.dataset.page)),
   );
-  document.querySelector("#alarm-enabled").addEventListener("change", markDirty);
+
+  document.querySelector("#wifi-device").addEventListener("change", prefillWifiForm);
+  document.querySelector("#btn-wifi-send").addEventListener("click", sendWifiToDevice);
 
   listen("device-status", (event) => handleStatus(event.payload));
   listen("device-event", (event) => handleEvent(event.payload));
 
-  setInterval(() => {
-    if (currentDeviceId) renderStatusFor(currentDeviceId);
-  }, 2000);
+  setInterval(updateOnlineIndicators, 2000);
+  setInterval(renderDeviceClocks, 50);
+  // The delivered/unsynced state changes in the backend (e.g. a device
+  // reconnects and requests its config), so re-pull the list periodically.
+  setInterval(refreshDevices, 5000);
 
-  setDirty(false);
-  refreshDeviceList();
+  refreshDevices();
   logLine(t("logAppStarted"));
 });

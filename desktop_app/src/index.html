@@ -12,98 +12,94 @@
     <main class="container">
       <div class="header-row">
         <h1 data-i18n="title">Clicker Scheduler</h1>
-        <select id="lang-select">
-          <option value="en">English</option>
-          <option value="ru">Русский</option>
-        </select>
+        <span id="app-version" class="mono"></span>
       </div>
 
-      <section class="panel">
-        <h2 data-i18n="devices">Devices</h2>
-        <div class="row">
-          <select id="device-select"></select>
-          <button id="btn-refresh-devices" data-i18n="refresh">Refresh</button>
-        </div>
-        <div class="row" style="margin-top: 8px">
-          <input id="new-device-id" data-i18n-placeholder="deviceIdPlaceholder" placeholder="Device ID (from Serial log at boot)" />
-          <button id="btn-add-device" data-i18n="addDevice">+ Add Device</button>
-        </div>
-        <div class="row" style="margin-top: 8px">
-          <input id="device-name" data-i18n-placeholder="friendlyNamePlaceholder" placeholder="Friendly name" />
-          <button id="btn-rename-device" data-i18n="rename">Rename</button>
-          <button id="btn-delete-device" data-i18n="deleteDevice">Delete Device</button>
-        </div>
+      <nav class="tabs">
+        <button class="tab active" data-page="page-main" data-i18n="tabMain">Main</button>
+        <button class="tab" data-page="page-settings" data-i18n="tabSettings">Settings</button>
+      </nav>
+
+      <section id="page-main" class="page">
+        <div id="device-cards"></div>
+        <p id="no-devices-hint" class="hint" data-i18n="noSelectedDevices" hidden>
+          No devices selected — enable them on the Settings page.
+        </p>
+
+        <section class="panel">
+          <h2 data-i18n="eventLog">Event Log</h2>
+          <ul id="log-list" class="log"></ul>
+        </section>
       </section>
 
-      <section class="panel" id="status-panel">
-        <h2 data-i18n="deviceStatus">Device Status</h2>
-        <div class="status-grid">
-          <div><span class="label" data-i18n="connection">Connection</span><span id="st-connected" class="value badge badge-off">no device</span></div>
-          <div><span class="label" data-i18n="ip">IP</span><span id="st-ip" class="value">—</span></div>
-          <div><span class="label" data-i18n="ntpSynced">NTP Synced</span><span id="st-ntp" class="value">—</span></div>
-          <div><span class="label" data-i18n="deviceTime">Device Time</span><span id="st-time" class="value mono">—</span></div>
-          <div><span class="label" data-i18n="lastSync">Last Sync</span><span id="st-lastsync" class="value">—</span></div>
-          <div><span class="label" data-i18n="freeHeap">Free Heap</span><span id="st-heap" class="value">—</span></div>
-        </div>
-        <button id="btn-sync" data-i18n="forceSync">Force Sync Now</button>
-      </section>
+      <section id="page-settings" class="page" hidden>
+        <section class="panel">
+          <h2 data-i18n="preferences">Preferences</h2>
+          <div class="row">
+            <label>
+              <span data-i18n="language">Language</span>
+              <select id="lang-select">
+                <option value="en">English</option>
+                <option value="ru">Русский</option>
+              </select>
+            </label>
+            <label>
+              <span data-i18n="theme">Theme</span>
+              <select id="theme-select">
+                <option value="system" data-i18n="themeSystem">System</option>
+                <option value="light" data-i18n="themeLight">Light</option>
+                <option value="dark" data-i18n="themeDark">Dark</option>
+              </select>
+            </label>
+          </div>
+        </section>
 
-      <section class="panel">
-        <h2 data-i18n="timezone">Timezone</h2>
-        <div class="row">
-          <label>
-            <span data-i18n="utcOffsetLabel">UTC offset (hours)</span>
-            <input type="number" id="utc-offset" step="0.25" value="0" />
-          </label>
-          <button id="btn-tz-from-pc" data-i18n="tzFromPc">Use this PC's timezone</button>
-        </div>
-        <p class="hint" data-i18n="utcOffsetHint">e.g. UTC+5 &rarr; enter 5. UTC-3:30 &rarr; enter -3.5. Applies to alarm times for this device.</p>
-      </section>
+        <section class="panel">
+          <h2 data-i18n="devices">Devices</h2>
+          <p class="hint" data-i18n="settingsHint">
+            Tick the devices you want to control on the Main page.
+          </p>
+          <table id="settings-table">
+            <thead>
+              <tr>
+                <th data-i18n="colUse">Use</th>
+                <th data-i18n="colName">Name</th>
+                <th data-i18n="colId">ID</th>
+                <th data-i18n="colMac">MAC</th>
+                <th data-i18n="colWifi">Wi-Fi</th>
+                <th data-i18n="colStatus">Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="settings-rows"></tbody>
+          </table>
+        </section>
 
-      <section class="panel">
-        <h2 data-i18n="alarm">Alarm</h2>
-        <p class="hint" data-i18n="alarmHint">One daily time, matched down to the millisecond.</p>
-
-        <label class="inline-check">
-          <input type="checkbox" id="alarm-enabled" />
-          <span data-i18n="alarmEnabled">Alarm enabled</span>
-        </label>
-
-        <div class="time-row">
-          <label><span data-i18n="colHH">HH</span><input type="number" id="alarm-hour" min="0" max="23" value="0" /></label>
-          <span class="time-sep">:</span>
-          <label><span data-i18n="colMM">MM</span><input type="number" id="alarm-minute" min="0" max="59" value="0" /></label>
-          <span class="time-sep">:</span>
-          <label><span data-i18n="colSS">SS</span><input type="number" id="alarm-second" min="0" max="59" value="0" /></label>
-          <span class="time-sep">.</span>
-          <label><span data-i18n="colMs">mmm</span><input type="number" id="alarm-ms" min="0" max="999" value="0" /></label>
-        </div>
-      </section>
-
-      <section class="panel">
-        <h2 data-i18n="clicks">Clicks</h2>
-        <p class="hint" data-i18n="clicksHint">When the alarm fires, send this many clicks, spaced this far apart.</p>
-        <div class="row">
-          <label>
-            <span data-i18n="clickCountLabel">Number of clicks</span>
-            <input type="number" id="click-count" min="1" max="100" value="4" />
-          </label>
-          <label>
-            <span data-i18n="clickDelayLabel">Delay between clicks (ms)</span>
-            <input type="number" id="click-delay" min="0" max="5000" value="10" />
-          </label>
-        </div>
-      </section>
-
-      <section class="panel">
-        <h2 data-i18n="eventLog">Event Log</h2>
-        <ul id="log-list" class="log"></ul>
+        <section class="panel">
+          <h2 data-i18n="wifiTitle">Device Wi-Fi</h2>
+          <p class="hint" data-i18n="wifiHint">
+            Every device knows the built-in fallback network. The network set here
+            is stored on the device and tried first.
+          </p>
+          <div class="row">
+            <label>
+              <span data-i18n="device">Device</span>
+              <select id="wifi-device"></select>
+            </label>
+            <label>
+              <span data-i18n="wifiSsidLabel">Network name (SSID)</span>
+              <input id="wifi-ssid" spellcheck="false" />
+            </label>
+            <label>
+              <span data-i18n="wifiPassLabel">Password</span>
+              <input id="wifi-pass" spellcheck="false" />
+            </label>
+          </div>
+          <button id="btn-wifi-send" class="primary" data-i18n="wifiSend" style="margin-top: 10px">
+            Send to device
+          </button>
+        </section>
       </section>
     </main>
-
-    <div id="save-bar">
-      <span id="save-status" data-i18n="allSaved">All changes saved</span>
-      <button id="btn-save" class="primary" data-i18n="saveToDevice">Save to Device</button>
-    </div>
   </body>
 </html>

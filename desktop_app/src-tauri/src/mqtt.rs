@@ -14,6 +14,9 @@ fn topic_config_set(device_id: &str) -> String {
 fn topic_sync(device_id: &str) -> String {
     format!("{TOPIC_PREFIX}/{device_id}/sync")
 }
+fn topic_time_resp(device_id: &str) -> String {
+    format!("{TOPIC_PREFIX}/{device_id}/timeresp")
+}
 
 /// Splits a topic like "clicker/<id>/status" into (device_id, suffix).
 fn parse_topic(topic: &str) -> Option<(&str, &str)> {
@@ -98,6 +101,9 @@ pub fn start(app: &AppHandle, db: Db) -> MqttState {
     responder_tx
         .subscribe(format!("{TOPIC_PREFIX}/+/config/request"))
         .expect("failed to subscribe");
+    responder_tx
+        .subscribe(format!("{TOPIC_PREFIX}/+/timereq"))
+        .expect("failed to subscribe");
 
     let app_handle = app.clone();
     let db_for_thread = db.clone();
@@ -116,11 +122,31 @@ pub fn start(app: &AppHandle, db: Db) -> MqttState {
                     "config/request" => {
                         let conn = db_for_thread.0.lock().unwrap();
                         db::ensure_device(&conn, device_id);
-                        let cfg = db::get_config(&conn, device_id);
+                        let mut cfg = db::get_config(&conn, device_id);
                         drop(conn);
+                        cfg.wifi_ssid = Some(cfg.wifi_ssid.unwrap_or_default());
+                        cfg.wifi_password = Some(cfg.wifi_password.unwrap_or_default());
                         if let Ok(json) = serde_json::to_string(&cfg) {
-                            let _ = responder_tx.publish(topic_config_set(device_id), json);
+                            if responder_tx.publish(topic_config_set(device_id), json).is_ok() {
+                                let conn = db_for_thread.0.lock().unwrap();
+                                db::mark_config_delivered(&conn, device_id);
+                            }
                         }
+                    }
+                    "timereq" => {
+                        // Cristian's algorithm: echo the device's seq with the PC's
+                        // current epoch millis, read as late as possible so the
+                        // device's RTT/2 estimate lands on the true "now".
+                        let seq = serde_json::from_str::<serde_json::Value>(&payload)
+                            .ok()
+                            .and_then(|v| v.get("seq").and_then(|s| s.as_u64()))
+                            .unwrap_or(0);
+                        let reply = format!(
+                            "{{\"seq\":{},\"pcMs\":{}}}",
+                            seq,
+                            chrono::Utc::now().timestamp_millis()
+                        );
+                        let _ = responder_tx.publish(topic_time_resp(device_id), reply);
                     }
                     "status" => {
                         {
@@ -155,6 +181,31 @@ pub fn start(app: &AppHandle, db: Db) -> MqttState {
     }
 }
 
+/// Publishes the full stored config for a device and, if the device is
+/// currently online, marks it delivered. WiFi fields are normalized to empty
+/// strings (never null) so the firmware also applies a *cleared* network.
+fn push_config(db: &Db, tx: &mut rumqttd::local::LinkTx, device_id: &str) -> Result<(), String> {
+    let mut cfg = {
+        let conn = db.0.lock().map_err(|e| e.to_string())?;
+        db::get_config(&conn, device_id)
+    };
+    cfg.wifi_ssid = Some(cfg.wifi_ssid.unwrap_or_default());
+    cfg.wifi_password = Some(cfg.wifi_password.unwrap_or_default());
+
+    let json = serde_json::to_string(&cfg).map_err(|e| e.to_string())?;
+    tx.publish(topic_config_set(device_id), json)
+        .map_err(|e| e.to_string())?;
+
+    // A connected device is subscribed to config/set, so the publish above
+    // reaches it immediately. An offline one will request the config itself
+    // on reconnect, which marks delivery in the responder thread.
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    if db::recently_seen(&conn, device_id, 10) {
+        db::mark_config_delivered(&conn, device_id);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn list_devices(db: tauri::State<Db>) -> Vec<DeviceSummary> {
     let conn = db.0.lock().unwrap();
@@ -176,12 +227,17 @@ pub fn save_config(
     alarm: AlarmDto,
     click_count: u16,
     click_delay_ms: u16,
+    use_enter: bool,
 ) -> Result<(), String> {
     let cfg = ClickerConfig {
         utc_offset_minutes,
         alarm,
         click_count: click_count.clamp(1, 100),
         click_delay_ms: click_delay_ms.min(5000),
+        use_enter,
+        // WiFi is managed separately (set_wifi); save_config never touches it.
+        wifi_ssid: None,
+        wifi_password: None,
     };
 
     {
@@ -189,18 +245,41 @@ pub fn save_config(
         db::save_config(&conn, &device_id, &cfg);
     }
 
-    let json = serde_json::to_string(&cfg).map_err(|e| e.to_string())?;
     let mut tx = mqtt.link_tx.lock().map_err(|e| e.to_string())?;
-    tx.publish(topic_config_set(&device_id), json)
+    push_config(&db, &mut tx, &device_id)
+}
+
+#[tauri::command]
+pub fn set_wifi(
+    db: tauri::State<Db>,
+    mqtt: tauri::State<MqttState>,
+    device_id: String,
+    ssid: String,
+    password: String,
+) -> Result<(), String> {
+    {
+        let conn = db.0.lock().map_err(|e| e.to_string())?;
+        db::set_wifi(&conn, &device_id, ssid.trim(), &password);
+    }
+    let mut tx = mqtt.link_tx.lock().map_err(|e| e.to_string())?;
+    push_config(&db, &mut tx, &device_id)
+}
+
+/// Pushes this PC's current wall-clock time (epoch milliseconds) to the
+/// device so it can set its clock to match, instead of only re-running NTP.
+#[tauri::command]
+pub fn force_sync(mqtt: tauri::State<MqttState>, device_id: String) -> Result<(), String> {
+    let payload = format!("{{\"epochMs\":{}}}", chrono::Utc::now().timestamp_millis());
+    let mut tx = mqtt.link_tx.lock().map_err(|e| e.to_string())?;
+    tx.publish(topic_sync(&device_id), payload)
         .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 #[tauri::command]
-pub fn force_sync(mqtt: tauri::State<MqttState>, device_id: String) -> Result<(), String> {
-    let mut tx = mqtt.link_tx.lock().map_err(|e| e.to_string())?;
-    tx.publish(topic_sync(&device_id), "1")
-        .map_err(|e| e.to_string())?;
+pub fn set_selected(db: tauri::State<Db>, device_id: String, selected: bool) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    db::set_selected(&conn, &device_id, selected);
     Ok(())
 }
 
