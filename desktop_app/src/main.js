@@ -15,7 +15,8 @@ const translations = {
     themeSystem: "System",
     themeLight: "Light",
     themeDark: "Dark",
-    settingsHint: "Tick the devices you want to control on the Main page.",
+    settingsHint:
+      "Tick the devices this app controls. Only ticked devices connect to this app — so if several apps run on one network, give each a non-overlapping set.",
     noSelectedDevices: "No devices selected — enable them on the Settings page.",
     colUse: "Use",
     colName: "Name",
@@ -54,6 +55,15 @@ const translations = {
       ssid ? `Wi-Fi network "${ssid}" sent to ${id}.` : `Priority Wi-Fi network cleared for ${id}.`,
     logWifiFailed: (e) => `Wi-Fi update failed: ${e}`,
     logAlarmFired: (dev, at, n) => `[${dev}] Alarm fired at ${at} — ${n} click(s) sent`,
+    serverTime: "Reference time (NTP)",
+    computerTime: "Time on this computer",
+    timeDiff: "Difference",
+    secUnit: "sec",
+    timeRefresh: "Refresh",
+    syncAll: "Sync all devices",
+    timeUnavailable: "NTP unavailable — using this PC's clock",
+    logSyncAll: (n) => `Synced ${n} online device(s) to reference time.`,
+    logSyncAllNone: "No online devices to sync.",
   },
   ru: {
     title: "Планировщик кликера",
@@ -66,7 +76,8 @@ const translations = {
     themeSystem: "Как в системе",
     themeLight: "Светлая",
     themeDark: "Тёмная",
-    settingsHint: "Отметьте устройства, которыми хотите управлять на главной странице.",
+    settingsHint:
+      "Отметьте устройства, которыми управляет это приложение. Только отмеченные устройства подключаются к нему — если в сети несколько приложений, задайте каждому непересекающийся набор.",
     noSelectedDevices: "Устройства не выбраны — включите их на странице настроек.",
     colUse: "Вкл.",
     colName: "Имя",
@@ -105,6 +116,15 @@ const translations = {
       ssid ? `Сеть Wi-Fi "${ssid}" отправлена на ${id}.` : `Приоритетная сеть Wi-Fi очищена для ${id}.`,
     logWifiFailed: (e) => `Ошибка обновления Wi-Fi: ${e}`,
     logAlarmFired: (dev, at, n) => `[${dev}] Будильник сработал в ${at} — отправлено кликов: ${n}`,
+    serverTime: "Эталонное время (NTP)",
+    computerTime: "Время на этом компьютере",
+    timeDiff: "Разница",
+    secUnit: "сек",
+    timeRefresh: "Обновить",
+    syncAll: "Синхронизировать все устройства",
+    timeUnavailable: "NTP недоступен — используются часы этого ПК",
+    logSyncAll: (n) => `Синхронизировано устройств с эталонным временем: ${n}.`,
+    logSyncAllNone: "Нет устройств онлайн для синхронизации.",
   },
 };
 
@@ -556,6 +576,79 @@ function setLanguage(lang) {
   updateOnlineIndicators();
 }
 
+// ---- Time synchronization panel ----
+// offsetMs = true(NTP) - thisPC. server_time = now + offsetMs.
+let timeInfo = { offsetMs: 0, ok: false, server: "", rttMs: 0 };
+
+function paintTime(sel, ms) {
+  const d = new Date(ms);
+  const p = (n, w = 2) => String(n).padStart(w, "0");
+  document.querySelector(sel).innerHTML =
+    `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` +
+    `<span class="ms">${p(d.getMilliseconds(), 3)}</span>`;
+}
+
+function renderTimeClocks() {
+  const now = Date.now();
+  paintTime("#server-time", now + timeInfo.offsetMs);
+  paintTime("#pc-time", now);
+  // Match the reference display: difference = thisComputer − server = −offset.
+  const diff = -timeInfo.offsetMs / 1000;
+  const el = document.querySelector("#time-diff");
+  el.innerHTML = `${diff >= 0 ? "+" : ""}${diff.toFixed(3)} <span class="unit">${t("secUnit")}</span>`;
+  el.classList.toggle("warn", Math.abs(timeInfo.offsetMs) >= 100);
+}
+
+function updateTimeServerLabel() {
+  const el = document.querySelector("#time-server");
+  if (!el) return;
+  el.textContent = timeInfo.ok ? `${timeInfo.server} · RTT ${timeInfo.rttMs}ms` : t("timeUnavailable");
+}
+
+async function pollTimeStatus() {
+  try {
+    const info = await invoke("time_status");
+    timeInfo = { offsetMs: info.offsetMs, ok: info.ok, server: info.server, rttMs: info.rttMs };
+    updateTimeServerLabel();
+  } catch (e) {
+    /* keep last known offset */
+  }
+}
+
+async function refreshTimeOffset() {
+  const btn = document.querySelector("#btn-time-refresh");
+  if (btn) btn.disabled = true;
+  try {
+    const info = await invoke("time_refresh");
+    timeInfo = { offsetMs: info.offsetMs, ok: info.ok, server: info.server, rttMs: info.rttMs };
+    updateTimeServerLabel();
+  } catch (e) {
+    /* leave the cached value in place */
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function syncAllDevices() {
+  const statusEl = document.querySelector("#sync-all-status");
+  const btn = document.querySelector("#btn-sync-all");
+  if (btn) btn.disabled = true;
+  try {
+    const n = await invoke("force_sync_all");
+    const msg = n > 0 ? t("logSyncAll", n) : t("logSyncAllNone");
+    logLine(msg);
+    if (statusEl) {
+      statusEl.textContent = msg;
+      setTimeout(() => (statusEl.textContent = ""), 4000);
+    }
+    await refreshDevices();
+  } catch (e) {
+    logLine(t("logSyncFailed", e));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 window.addEventListener("DOMContentLoaded", () => {
   logList = document.querySelector("#log-list");
 
@@ -563,6 +656,13 @@ window.addEventListener("DOMContentLoaded", () => {
   window.__TAURI__.app.getVersion().then((v) => {
     document.querySelector("#app-version").textContent = `v${v}`;
   });
+
+  // App instance ID — lets you tell apart multiple apps on one network.
+  invoke("instance_id")
+    .then((id) => {
+      document.querySelector("#app-instance").textContent = `#${id}`;
+    })
+    .catch(() => {});
 
   const langSelect = document.querySelector("#lang-select");
   langSelect.value = currentLang;
@@ -583,8 +683,17 @@ window.addEventListener("DOMContentLoaded", () => {
   document.querySelector("#wifi-device").addEventListener("change", prefillWifiForm);
   document.querySelector("#btn-wifi-send").addEventListener("click", sendWifiToDevice);
 
+  document.querySelector("#btn-time-refresh").addEventListener("click", refreshTimeOffset);
+  document.querySelector("#btn-sync-all").addEventListener("click", syncAllDevices);
+
   listen("device-status", (event) => handleStatus(event.payload));
   listen("device-event", (event) => handleEvent(event.payload));
+
+  // Time panel: tick the clocks smoothly, refresh the cached offset every few
+  // seconds (instant), and do one network NTP query on startup.
+  setInterval(renderTimeClocks, 100);
+  setInterval(pollTimeStatus, 3000);
+  refreshTimeOffset();
 
   setInterval(updateOnlineIndicators, 2000);
   setInterval(renderDeviceClocks, 50);

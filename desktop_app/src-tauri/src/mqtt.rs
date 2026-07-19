@@ -1,8 +1,9 @@
 use crate::db::{self, AlarmDto, ClickerConfig, Db, DeviceSummary};
+use crate::timesync::TimeSync;
 use rumqttd::{Broker, Config, ConnectionSettings, Notification, RouterConfig, ServerSettings};
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
 
 pub const BROKER_PORT: u16 = 1883;
@@ -75,7 +76,7 @@ fn build_broker_config() -> Config {
 /// links (one for outgoing commands from the frontend, one dedicated to
 /// listening for any device's status/events and answering config requests),
 /// and returns the state to be managed by Tauri.
-pub fn start(app: &AppHandle, db: Db) -> MqttState {
+pub fn start(app: &AppHandle, db: Db, time_sync: Arc<TimeSync>) -> MqttState {
     let config = build_broker_config();
     let mut broker = Broker::new(config);
 
@@ -107,6 +108,7 @@ pub fn start(app: &AppHandle, db: Db) -> MqttState {
 
     let app_handle = app.clone();
     let db_for_thread = db.clone();
+    let time_sync_thread = time_sync.clone();
 
     std::thread::spawn(move || loop {
         match responder_rx.recv() {
@@ -134,9 +136,11 @@ pub fn start(app: &AppHandle, db: Db) -> MqttState {
                         }
                     }
                     "timereq" => {
-                        // Cristian's algorithm: echo the device's seq with the PC's
-                        // current epoch millis, read as late as possible so the
-                        // device's RTT/2 estimate lands on the true "now".
+                        // Cristian's algorithm: echo the device's seq with true
+                        // (NTP-corrected) epoch millis, read as late as possible so
+                        // the device's RTT/2 estimate lands on the true "now".
+                        // Correcting here means every device sync targets real time,
+                        // not this PC's possibly-wrong clock.
                         let seq = serde_json::from_str::<serde_json::Value>(&payload)
                             .ok()
                             .and_then(|v| v.get("seq").and_then(|s| s.as_u64()))
@@ -144,7 +148,7 @@ pub fn start(app: &AppHandle, db: Db) -> MqttState {
                         let reply = format!(
                             "{{\"seq\":{},\"pcMs\":{}}}",
                             seq,
-                            chrono::Utc::now().timestamp_millis()
+                            time_sync_thread.corrected_now_ms()
                         );
                         let _ = responder_tx.publish(topic_time_resp(device_id), reply);
                     }
@@ -212,6 +216,14 @@ pub fn list_devices(db: tauri::State<Db>) -> Vec<DeviceSummary> {
     db::list_devices(&conn)
 }
 
+/// This app instance's unique ID (shown in the header so several apps running
+/// on one network can be told apart).
+#[tauri::command]
+pub fn instance_id(db: tauri::State<Db>) -> String {
+    let conn = db.0.lock().unwrap();
+    db::get_or_create_instance_id(&conn)
+}
+
 #[tauri::command]
 pub fn get_config(db: tauri::State<Db>, device_id: String) -> ClickerConfig {
     let conn = db.0.lock().unwrap();
@@ -265,21 +277,63 @@ pub fn set_wifi(
     push_config(&db, &mut tx, &device_id)
 }
 
-/// Pushes this PC's current wall-clock time (epoch milliseconds) to the
-/// device so it can set its clock to match, instead of only re-running NTP.
+/// Pushes true (NTP-corrected) time in epoch milliseconds to the device so it
+/// can set its clock to match real time, then follow up with its own RTT burst.
 #[tauri::command]
-pub fn force_sync(mqtt: tauri::State<MqttState>, device_id: String) -> Result<(), String> {
-    let payload = format!("{{\"epochMs\":{}}}", chrono::Utc::now().timestamp_millis());
+pub fn force_sync(
+    mqtt: tauri::State<MqttState>,
+    time_sync: tauri::State<Arc<TimeSync>>,
+    device_id: String,
+) -> Result<(), String> {
+    let payload = format!("{{\"epochMs\":{}}}", time_sync.corrected_now_ms());
     let mut tx = mqtt.link_tx.lock().map_err(|e| e.to_string())?;
     tx.publish(topic_sync(&device_id), payload)
         .map_err(|e| e.to_string())?;
     Ok(())
 }
 
+/// Syncs every currently-online device to true time in one shot. Returns how
+/// many devices were pushed. Each publish re-reads the corrected clock so all
+/// devices land on the same "now".
 #[tauri::command]
-pub fn set_selected(db: tauri::State<Db>, device_id: String, selected: bool) -> Result<(), String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    db::set_selected(&conn, &device_id, selected);
+pub fn force_sync_all(
+    db: tauri::State<Db>,
+    mqtt: tauri::State<MqttState>,
+    time_sync: tauri::State<Arc<TimeSync>>,
+) -> Result<usize, String> {
+    let ids: Vec<String> = {
+        let conn = db.0.lock().map_err(|e| e.to_string())?;
+        db::list_devices(&conn)
+            .into_iter()
+            .filter(|d| db::recently_seen(&conn, &d.id, 15))
+            .map(|d| d.id)
+            .collect()
+    };
+    let mut tx = mqtt.link_tx.lock().map_err(|e| e.to_string())?;
+    let mut count = 0;
+    for id in &ids {
+        let payload = format!("{{\"epochMs\":{}}}", time_sync.corrected_now_ms());
+        if tx.publish(topic_sync(id), payload).is_ok() {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+#[tauri::command]
+pub fn set_selected(
+    db: tauri::State<Db>,
+    discovery: tauri::State<crate::discovery::Discovery>,
+    device_id: String,
+    selected: bool,
+) -> Result<(), String> {
+    let owned = {
+        let conn = db.0.lock().map_err(|e| e.to_string())?;
+        db::set_selected(&conn, &device_id, selected);
+        // Selected devices are the ones this app owns and advertises over mDNS.
+        db::owned_device_ids(&conn)
+    };
+    discovery.update_owned(&owned);
     Ok(())
 }
 

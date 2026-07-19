@@ -39,6 +39,7 @@
 #include <ESPmDNS.h>
 #include <USB.h>
 #include <USBHIDMouse.h>
+#include <USBHIDKeyboard.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
@@ -110,6 +111,7 @@ void initDeviceIdentity() {
 }
 
 USBHIDMouse Mouse;
+USBHIDKeyboard Keyboard;
 Adafruit_NeoPixel pixel(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
 WiFiClient wifiClient;
 PubSubClient mqttClient(wifiClient);
@@ -118,6 +120,7 @@ Preferences prefs;
 Alarm alarmCfg = {false, 0, 0, 0, 0};
 uint16_t clickCount = DEFAULT_CLICK_COUNT;
 uint16_t clickDelayMs = DEFAULT_CLICK_DELAY_MS;
+bool useEnter = false; // when true, fire the Enter key instead of a mouse click
 int utcOffsetMinutes = 0;
 
 volatile bool ntpSynced = false;
@@ -181,6 +184,7 @@ void loadConfig() {
   utcOffsetMinutes = prefs.getInt("utcoff", 0);
   clickCount = prefs.getUShort("clicks", DEFAULT_CLICK_COUNT);
   clickDelayMs = prefs.getUShort("clickdelay", DEFAULT_CLICK_DELAY_MS);
+  useEnter = prefs.getBool("useenter", false);
   prefs.getBytes("alarm", &alarmCfg, sizeof(alarmCfg));
   userWifiSsid = prefs.getString("wifissid", "");
   userWifiPass = prefs.getString("wifipass", "");
@@ -193,6 +197,7 @@ void saveConfig() {
   prefs.putInt("utcoff", utcOffsetMinutes);
   prefs.putUShort("clicks", clickCount);
   prefs.putUShort("clickdelay", clickDelayMs);
+  prefs.putBool("useenter", useEnter);
   prefs.putBytes("alarm", &alarmCfg, sizeof(alarmCfg));
   prefs.putString("wifissid", userWifiSsid);
   prefs.putString("wifipass", userWifiPass);
@@ -256,12 +261,21 @@ int64_t nextAlarmEpochUs(const Alarm& a) {
   return targetUs;
 }
 
+// Emits one action: an Enter key press or a left mouse click, per useEnter.
+static inline void fireOne() {
+  if (useEnter) {
+    Keyboard.write(KEY_RETURN);
+  } else {
+    Mouse.click(MOUSE_LEFT);
+  }
+}
+
 // Fires the burst with microsecond-accurate spacing (busy-wait, no scheduler
-// yield) so the inter-click gaps are exact. The first click is what aligns
+// yield) so the inter-click gaps are exact. The first action is what aligns
 // across devices; it happens the instant this is called.
 void fireClickBurstPrecise(uint16_t count, uint16_t delayMs) {
   for (uint16_t i = 0; i < count; i++) {
-    Mouse.click(MOUSE_LEFT);
+    fireOne();
     if (i + 1 < count && delayMs > 0) {
       int64_t until = epochNowUs() + (int64_t)delayMs * 1000LL;
       while (epochNowUs() < until) { /* spin for exact spacing */ }
@@ -433,6 +447,7 @@ void maybePublishStatus() {
   doc["alarmEnabled"] = alarmCfg.enabled;
   doc["clickCount"] = clickCount;
   doc["clickDelayMs"] = clickDelayMs;
+  doc["useEnter"] = useEnter;
 
   String out;
   serializeJson(doc, out);
@@ -452,6 +467,7 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
 
     clickCount = doc["clickCount"] | DEFAULT_CLICK_COUNT;
     clickDelayMs = doc["clickDelayMs"] | DEFAULT_CLICK_DELAY_MS;
+    useEnter = doc["useEnter"] | false;
     if (clickCount < 1) clickCount = 1;
     if (clickCount > MAX_CLICK_COUNT) clickCount = MAX_CLICK_COUNT;
     if (clickDelayMs > MAX_CLICK_DELAY_MS) clickDelayMs = MAX_CLICK_DELAY_MS;
@@ -538,17 +554,35 @@ void mqttReconnect() {
   IPAddress brokerIp;
   uint16_t brokerPort = BROKER_PORT;
   if (brokerCandidate == 0) {
-    // Browse the LAN for whoever advertises "_clicker-mqtt._tcp" (the desktop
-    // app) and take the first responder's current address + port.
+    // Browse the LAN for apps advertising "_clicker-mqtt._tcp". Several desktop
+    // apps may run on one network, so connect only to the one that CLAIMS this
+    // device in its "devices" TXT list (comma-separated IDs). This keeps device
+    // ownership disjoint between apps.
     int n = MDNS.queryService(BROKER_SERVICE, "tcp");
     if (n <= 0) {
       Serial.println("DNS-SD: no _clicker-mqtt._tcp service found, trying gateway.");
       brokerCandidate = 1;
       return;
     }
-    brokerIp = MDNS.address(0);
-    brokerPort = MDNS.port(0);
-    brokerShown = "service " + brokerIp.toString();
+    int chosen = -1;
+    for (int i = 0; i < n; i++) {
+      if (!MDNS.hasTxt(i, "devices")) continue;
+      // Wrap both sides in commas so we match whole IDs, not substrings.
+      String list = "," + MDNS.txt(i, "devices") + ",";
+      if (list.indexOf("," + deviceId + ",") >= 0) {
+        chosen = i;
+        break;
+      }
+    }
+    if (chosen < 0) {
+      // Found app(s), but none owns this device: wait rather than leak onto
+      // another app's broker. Retry discovery next cycle (do NOT use gateway).
+      Serial.printf("DNS-SD: %d app(s) found, none claims %s; waiting.\n", n, deviceId.c_str());
+      return;
+    }
+    brokerIp = MDNS.address(chosen);
+    brokerPort = MDNS.port(chosen);
+    brokerShown = "service " + brokerIp.toString() + " (" + MDNS.txt(chosen, "id") + ")";
   } else {
     brokerIp = WiFi.gatewayIP();
     brokerShown = "gateway " + brokerIp.toString();
@@ -692,6 +726,7 @@ void updateStatusLed() {
 void setup() {
   Serial.begin(115200);
   Mouse.begin();
+  Keyboard.begin();
   USB.begin();
   delay(2000); // give USB CDC time to enumerate
 
@@ -771,8 +806,8 @@ void loop() {
     lastBtnCheck = now;
     bool btnState = digitalRead(BOOT_BTN);
     if (btnState == LOW && lastBtnState == HIGH) {
-      Serial.println("Button pressed -> sending mouse click");
-      Mouse.click(MOUSE_LEFT);
+      Serial.printf("Button pressed -> sending %s\n", useEnter ? "Enter key" : "mouse click");
+      fireOne();
       triggerLedAck();
     }
     lastBtnState = btnState;

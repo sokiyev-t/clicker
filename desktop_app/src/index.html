@@ -13,6 +13,7 @@
       <div class="header-row">
         <h1 data-i18n="title">Clicker Scheduler</h1>
         <span id="app-version" class="mono"></span>
+        <span id="app-instance" class="mono" title="App instance ID"></span>
       </div>
 
       <nav class="tabs">
@@ -21,6 +22,27 @@
       </nav>
 
       <section id="page-main" class="page">
+        <section class="panel time-panel">
+          <div class="time-block">
+            <div class="time-label" data-i18n="serverTime">Reference time (NTP)</div>
+            <div id="server-time" class="time-value accent mono">--:--:--<span class="ms">---</span></div>
+          </div>
+          <div class="time-block">
+            <div class="time-label" data-i18n="computerTime">Time on this computer</div>
+            <div id="pc-time" class="time-value mono">--:--:--<span class="ms">---</span></div>
+          </div>
+          <div class="time-block">
+            <div class="time-label" data-i18n="timeDiff">Difference</div>
+            <div id="time-diff" class="time-diff mono">— <span class="unit" data-i18n="secUnit">sec</span></div>
+            <div id="time-server" class="time-src mono"></div>
+          </div>
+          <div class="time-actions">
+            <button id="btn-time-refresh" data-i18n="timeRefresh">Refresh</button>
+            <button id="btn-sync-all" class="primary" data-i18n="syncAll">Sync all devices</button>
+            <span id="sync-all-status" class="hint"></span>
+          </div>
+        </section>
+
         <div id="device-cards"></div>
         <p id="no-devices-hint" class="hint" data-i18n="noSelectedDevices" hidden>
           No devices selected — enable them on the Settings page.

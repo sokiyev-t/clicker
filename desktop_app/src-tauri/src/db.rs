@@ -143,6 +143,10 @@ pub fn init(app: &AppHandle) -> Db {
             utc_offset_minutes INTEGER NOT NULL DEFAULT 0,
             last_seen_epoch INTEGER
         );
+        CREATE TABLE IF NOT EXISTS meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
         ",
     )
     .expect("failed to initialize schema");
@@ -152,6 +156,42 @@ pub fn init(app: &AppHandle) -> Db {
     seed_static_devices(&conn);
 
     Db(Arc::new(Mutex::new(conn)))
+}
+
+/// This app instance's stable unique ID, generated once and persisted. Used to
+/// give each desktop app a distinct mDNS identity so several can coexist on one
+/// network. Random (OS-seeded) so two machines don't collide.
+pub fn get_or_create_instance_id(conn: &Connection) -> String {
+    if let Ok(v) = conn.query_row(
+        "SELECT value FROM meta WHERE key='instance_id'",
+        [],
+        |r| r.get::<_, String>(0),
+    ) {
+        return v;
+    }
+    use std::hash::{BuildHasher, Hasher};
+    let rand = std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish();
+    let id = format!("{:08x}", (rand & 0xffff_ffff) as u32);
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES ('instance_id', ?1)",
+        [&id],
+    )
+    .expect("failed to store instance_id");
+    id
+}
+
+/// IDs of the devices this app "owns" — i.e. the selected ones. Only these are
+/// advertised over mDNS, so only they connect to this app's broker.
+pub fn owned_device_ids(conn: &Connection) -> Vec<String> {
+    let mut stmt = conn
+        .prepare("SELECT id FROM devices WHERE selected = 1 AND mac IS NOT NULL ORDER BY id")
+        .expect("prepare owned failed");
+    let rows = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .expect("query owned failed");
+    rows.filter_map(|r| r.ok()).collect()
 }
 
 fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
